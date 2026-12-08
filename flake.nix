@@ -65,10 +65,14 @@
         git-hooks.flakeModule
         treefmt-nix.flakeModule
       ];
-      perSystem = _: {
+      perSystem = { pkgs, ... }: {
         devenv.shells.default = {
           devenv.root = builtins.getEnv "PWD";
           github.workflows.skaffold.enable = inputs.nixpkgs.lib.mkForce false;
+          git-hooks.settings.rust.check.cargoDeps = pkgs.rustPlatform.importCargoLock {
+            lockFile = ./Cargo.lock;
+          };
+          git-hooks.hooks.clippy.extraPackages = [ pkgs.sqlite ];
           imports = [
             devlib.devenvModules.git
             devlib.devenvModules.nix
