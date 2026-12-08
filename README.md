@@ -50,6 +50,13 @@ quoting changes alone are not edits. SQL rows are read through a derived
 `sqlx::FromRow` struct. `apply` writes title and body for issues and PRs;
 discussions are read-only because the edit path is not implemented.
 
+Every document opens with YAML front matter: `number`, `kind`, `title`,
+`state`, `type`, `labels`, `assignees`, `milestone`, `author`, `created_at`,
+`updated_at` and `url`, plus `linked` and `projects` when they are set. Only
+`title` and the body are writable in v1. Every other key is read-only, and
+`apply` stops with an error when a document's read-only keys differ from its
+snapshot.
+
 `pull --repo <org/name> --root <dir>` fetches issues and PRs updated since the
 newest snapshot timestamp, rewrites changed documents and upserts their
 snapshots. Documents with unsent local edits are skipped.
@@ -97,3 +104,7 @@ nix-shell -p pkgsCross.musl64.buildPackages.gcc \
 
 SQLite is bundled through `libsqlite3-sys`, so cross-target checks need a C
 compiler for the target.
+
+`python3 scripts/smoke.py [path/to/ghvfs]` runs `sync` and then a dry-run
+`apply` against its own stub of the API. Without a path it uses the binary
+from `cargo build`.
