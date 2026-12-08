@@ -14,7 +14,7 @@ use std::{
 /// PATCHes are appended to PATCH_LOG. python3 stdlib only; STUB_UPDATED env varies the
 /// remote timestamp so pull tests can produce real diffs.
 const STUB: &str = r###"#!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 UPDATED = os.environ.get("STUB_UPDATED", "2026-11-26T00:00:00Z")
@@ -23,7 +23,7 @@ ISSUE = {"number": 1, "title": os.environ.get("STUB_TITLE", "Stub issue"), "stat
     "assignees": [], "milestone": None, "user": {"login": "shikanime"},
     "created_at": "2026-11-26T00:00:00Z", "updated_at": UPDATED,
     "html_url": "https://example.test/1", "body": "Issue body"}
-PR = {"number": 9, "title": "Stub PR", "state": "open",
+PR = {"number": 9, "title": "Stub PR", "state": "closed",
     "draft": True, "labels": [], "milestone": None,
     "user": {"login": "shikanime"}, "created_at": "2026-11-26T00:00:00Z",
     "updated_at": UPDATED,
@@ -33,6 +33,15 @@ GQL = {"repository": {
     "pullRequests": {"nodes": [{"number": 9,
         "closingIssuesReferences": {"nodes": [{"number": 1}]}}]}}}
 RATE = {"resources": {"core": {"remaining": 5000, "limit": 5000, "reset": 0}}}
+
+def issue_page(path):
+    fill = int(os.environ.get("STUB_FILL", "0"))
+    items = [ISSUE] + [dict(ISSUE, number=1000 + i, title="Filler %d" % i)
+        for i in range(fill)]
+    page = 1
+    if "?" in path:
+        page = int(urllib.parse.parse_qs(path.split("?", 1)[1]).get("page", ["1"])[0])
+    return items[(page - 1) * 100:page * 100]
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
@@ -50,9 +59,9 @@ class H(BaseHTTPRequestHandler):
         elif "/issues/" in self.path:
             self._send(ISSUE)
         elif "/issues" in self.path:
-            self._send([ISSUE])
+            self._send(issue_page(self.path))
         elif "/pulls" in self.path:
-            self._send([PR])
+            self._send([PR] if "state=all" in self.path else [])
         else:
             self._send({}, 404)
     def do_PATCH(self):
@@ -88,6 +97,10 @@ impl Drop for Fixture {
 }
 
 fn fixture(name: &str, title: &str, updated: &str) -> Fixture {
+    fixture_with(name, title, updated, &[])
+}
+
+fn fixture_with(name: &str, title: &str, updated: &str, extra: &[(&str, &str)]) -> Fixture {
     let root = std::env::temp_dir().join(format!("ghvfs-e2e-{}-{}", std::process::id(), name));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
@@ -104,6 +117,7 @@ fn fixture(name: &str, title: &str, updated: &str) -> Fixture {
         .env("PATCH_LOG", &patches)
         .env("STUB_TITLE", title)
         .env("STUB_UPDATED", updated)
+        .envs(extra.iter().copied())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -157,6 +171,11 @@ fn sync_tree_and_apply_round_trip() {
     let issue = f.tree.join("acme/demo.issues/1/issue.md");
     let pr = f.tree.join("acme/demo.pr/9/pr.md");
     assert!(issue.exists() && pr.exists());
+    let pr_doc = fs::read_to_string(&pr).unwrap();
+    assert!(
+        pr_doc.contains("state: closed") && pr_doc.contains("PR body"),
+        "{pr_doc}"
+    );
     assert!(f.tree.join("acme/demo.discussion").is_dir());
     let doc = fs::read_to_string(&issue).unwrap();
     assert!(doc.contains("kind: issues") && doc.contains("Issue body"));
@@ -221,6 +240,20 @@ fn watch_applies_a_saved_document() {
         patches.contains("Watched edit"),
         "no watch patch: {patches}"
     );
+}
+
+#[test]
+fn sync_follows_pagination() {
+    let f = fixture_with(
+        "pages",
+        "Stub issue",
+        "2026-11-26T00:00:00Z",
+        &[("STUB_FILL", "100")],
+    );
+    let root = f.tree.to_str().unwrap();
+    let (ok, out) = run(&f, &["sync", "--repo", "acme/demo", "--root", root]);
+    assert!(ok && out.contains("synced 101 issues"), "{out}");
+    assert!(f.tree.join("acme/demo.issues/1099/issue.md").exists());
 }
 
 #[test]

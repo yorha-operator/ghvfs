@@ -26,7 +26,7 @@ pub async fn sync(
         }
     }
 
-    for v in gh::get_all(repo, "pulls?per_page=100").await? {
+    for v in gh::get_all(repo, "pulls?per_page=100&state=all").await? {
         records.push(model::parse_pr(&v));
     }
 
