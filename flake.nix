@@ -68,10 +68,12 @@
       perSystem = _: {
         devenv.shells.default = {
           devenv.root = builtins.getEnv "PWD";
+          github.workflows.skaffold.enable = inputs.nixpkgs.lib.mkForce false;
           imports = [
             devlib.devenvModules.git
             devlib.devenvModules.nix
             devlib.devenvModules.rust
+            devlib.devenvModules.shikanime
             devlib.devenvModules.shell
           ];
         };
