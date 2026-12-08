@@ -167,6 +167,13 @@ fn sync_tree_and_apply_round_trip() {
 
     let edited = doc.replacen("title: Stub issue", "title: Edited stub issue", 1);
     fs::write(&issue, edited).unwrap();
+    let (ok, out) = run(&f, &["apply", "--root", root]);
+    assert!(ok && out.contains("apply: 1 changed"), "{out}");
+    assert!(
+        out.contains("- Stub issue") && out.contains("+ Edited stub issue"),
+        "{out}"
+    );
+    assert!(!f.patches.exists(), "the dry run wrote a PATCH");
     let (ok, out) = run(&f, &["apply", "--root", root, "--commit"]);
     assert!(ok && out.contains("apply: 1 changed"), "{out}");
     let patches = fs::read_to_string(&f.patches).unwrap();
@@ -221,6 +228,28 @@ fn watch_applies_a_saved_document() {
         patches.contains("Watched edit"),
         "no watch patch: {patches}"
     );
+}
+
+#[test]
+fn apply_refuses_a_stale_remote_unless_forced() {
+    let f = fixture("stale", "Stub issue", "2026-11-26T00:00:00Z");
+    sync(&f);
+    let issue = f.tree.join("acme/demo.issues/1/issue.md");
+    let doc = fs::read_to_string(&issue).unwrap();
+    fs::write(
+        &issue,
+        doc.replacen("title: Stub issue", "title: Local edit", 1),
+    )
+    .unwrap();
+    let f2 = fixture("stale-remote", "Stub issue", "2026-11-26T00:01:00Z");
+    let root = f.tree.to_str().unwrap();
+    let (ok, out) = run(&f2, &["apply", "--root", root, "--commit"]);
+    assert!(!ok && out.contains("changed remotely"), "{out}");
+    assert!(!f2.patches.exists(), "the stale apply wrote a PATCH");
+    let (ok, out) = run(&f2, &["apply", "--root", root, "--commit", "--force"]);
+    assert!(ok && out.contains("apply: 1 changed"), "{out}");
+    let patches = fs::read_to_string(&f2.patches).unwrap();
+    assert!(patches.contains("Local edit"), "{patches}");
 }
 
 #[test]

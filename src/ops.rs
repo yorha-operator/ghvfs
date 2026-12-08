@@ -112,7 +112,12 @@ pub async fn apply(
             ));
         }
         if !commit {
-            println!("#{number}: would PATCH title and body");
+            if title != old_title {
+                println!("#{number}: title\n- {old_title}\n+ {title}");
+            }
+            if body != old_body.trim_end() {
+                println!("#{number}: body\n- {}\n+ {}", old_body.trim_end(), body);
+            }
             continue;
         }
         let mut patch = json!({});
